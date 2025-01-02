@@ -1,0 +1,151 @@
+.board-container {
+  height: 100%;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chess-board {
+  display: flex;
+  flex-direction: column;
+  width: 600px;
+  height: 600px;
+  border: 2px solid black;
+}
+
+.boardRow {
+  display: flex;
+  flex: 1;
+}
+
+.square {
+  width: 12.5%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  position: relative;
+}
+
+.square.white {
+  background-color: #ebecd0;
+}
+
+.square.black {
+  background-color: #739552;
+}
+
+.square.selected {
+  background-color: #b9ca43;
+}
+.square.white.selected {
+  background-color: #f5f682;
+}
+.square.white.danger {
+  background-color: #db988a !important;
+}
+.square.black.danger {
+  background-color: #9f6c4b !important;
+}
+.square i {
+  font-size: 3rem; /* Increase the icon size for better visibility */
+  text-shadow: 0px 0px 4px rgba(0, 0, 0, 0.5); /* Add shadow to make it pop */
+  z-index: 2;
+}
+
+.square i.white-piece {
+  color: white; /* Ensure white pieces are visible */
+  text-shadow: 0px 0px 4px rgba(0, 0, 0, 0.7); /* Extra shadow for contrast */
+}
+
+.square i.black-piece {
+  color: black; /* Black pieces */
+  text-shadow: 0px 0px 4px rgba(255, 255, 255, 0.5); /* Light shadow for contrast */
+}
+
+.valid-move-dot {
+  width: 25px;
+  height: 25px;
+  background-color: rgba(0, 0, 0, 0.266); /* Semi-transparent dot */
+  border-radius: 50%;
+  position: absolute;
+  z-index: 1;
+}
+.rowCodes {
+  font-size: 0.8rem;
+  position: absolute;
+  top: 0.2rem;
+  left: 0.2rem;
+}
+
+.colCodes {
+  font-size: 0.8rem;
+  position: absolute;
+  bottom: 0.2rem;
+  right: 0.2rem;
+}
+
+.capture-move {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 78%;
+  height: 78%;
+  border: 6px solid rgba(0, 0, 0, 0.266); /* Thick border for capture move */
+  border-radius: 50%;
+}
+
+.log-board {
+  width: 300px;
+  height: calc(100% - 30px);
+  margin: 0 1rem;
+  padding: 1rem;
+  background-color: #707070;
+  box-sizing: border-box;
+  color: #fff;
+}
+.log-table {
+  display: block;
+  height: 50%;
+  overflow: auto;
+  font-size: 0.75rem;
+}
+.log-table * {
+  background: transparent !important;
+}
+.log-table tr {
+  border: transparent !important;
+}
+.log-table th {
+  width: 10%;
+}
+.log-table td {
+  width: calc((100% - 10%) / 2);
+}
+.promotion-menu {
+  position: absolute !important;
+  left: -50%;
+  z-index: 100;
+  width: 100%;
+  margin: 0 !important;
+}
+.promotion-menu .menu-toggle {
+  visibility: hidden;
+  width: 0;
+  padding: 0;
+  height: 0;
+  border: none;
+  margin: 0;
+}
+.promotion-menu .menu-list {
+  position: absolute;
+  max-width: 100%;
+  min-width: 100%;
+  overflow: hidden !important;
+  box-shadow: 3px 3px 10px rgba(0, 0, 0, .65);
+  background: #c0c0c0;
+}
