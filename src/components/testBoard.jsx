@@ -315,10 +315,10 @@ const TempBoard = () => {
             <i className="fa-solid fa-chevron-right"></i>
           </button>
         </div>
-        <div className="my-2 text-start">
+        {/* <div className="my-2 text-start">
           <div>Fen:</div>
           <p style={{ fontSize: "0.8rem", wordBreak: "break-all" }}>{fen}</p>
-        </div>
+        </div> */}
       </div>
       {gameOver.modal && (
         <StatusModal
