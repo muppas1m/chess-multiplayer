@@ -28,7 +28,55 @@
   font-size: 1.5rem;
   position: relative;
 }
-
+.square [class^="chess-"],.log-table [class^="chess-"] {
+  background-repeat: no-repeat;
+  background-size: contain; /* Ensures the SVG scales properly */
+  background-position: center;
+  display: block; /* Ensures it behaves like an icon */
+  width: 1.33em; /* Matches FontAwesome size conventions */
+  height: 1.33em; /* Matches FontAwesome size conventions */
+  content: ""; /* Removes FontAwesome's icon text content */
+  /* vertical-align: middle; */
+}
+.log-table [class^="chess-"]{
+  background-size: cover;
+}
+.chess-pawn {
+  background-image: url("/src/components/assets/wp.png");
+}
+.chess-pawn.black {
+  background-image: url("/src/components/assets/bp.png");
+}
+.chess-rook {
+  background-image: url("/src/components/assets/wr.png");
+}
+.chess-rook.black {
+  background-image: url("/src/components/assets/br.png");
+}
+.chess-knight {
+  background-image: url("/src/components/assets/wn.png");
+}
+.chess-knight.black {
+  background-image: url("/src/components/assets/bn.png");
+}
+.chess-bishop {
+  background-image: url("/src/components/assets/wb.png");
+}
+.chess-bishop.black {
+  background-image: url("/src/components/assets/bb.png");
+}
+.chess-queen {
+  background-image: url("/src/components/assets/wq.png");
+}
+.chess-queen.black {
+  background-image: url("/src/components/assets/bq.png");
+}
+.chess-king {
+  background-image: url("/src/components/assets/wk.png");
+}
+.chess-king.black {
+  background-image: url("/src/components/assets/bk.png");
+}
 .square.white {
   background-color: #ebecd0;
 }
@@ -50,25 +98,15 @@
   background-color: #9f6c4b !important;
 }
 .square i {
-  font-size: 3rem; /* Increase the icon size for better visibility */
-  text-shadow: 0px 0px 4px rgba(0, 0, 0, 0.5); /* Add shadow to make it pop */
+  font-size: 3rem;
+  text-shadow: 0px 0px 4px rgba(0, 0, 0, 0.5);
   z-index: 2;
-}
-
-.square i.white-piece {
-  color: white; /* Ensure white pieces are visible */
-  text-shadow: 0px 0px 4px rgba(0, 0, 0, 0.7); /* Extra shadow for contrast */
-}
-
-.square i.black-piece {
-  color: black; /* Black pieces */
-  text-shadow: 0px 0px 4px rgba(255, 255, 255, 0.5); /* Light shadow for contrast */
 }
 
 .valid-move-dot {
   width: 25px;
   height: 25px;
-  background-color: rgba(0, 0, 0, 0.266); /* Semi-transparent dot */
+  background-color: rgba(0, 0, 0, 0.15); /* Semi-transparent dot */
   border-radius: 50%;
   position: absolute;
   z-index: 1;
@@ -93,9 +131,9 @@
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: 78%;
-  height: 78%;
-  border: 6px solid rgba(0, 0, 0, 0.266); /* Thick border for capture move */
+  width: 100%;
+  height: 100%;
+  border: 6px solid rgba(0, 0, 0, 0.15); /* Thick border for capture move */
   border-radius: 50%;
 }
 
@@ -104,7 +142,7 @@
   height: calc(100% - 30px);
   margin: 0 1rem;
   padding: 1rem;
-  background-color: #707070;
+  background-color: #919191;
   box-sizing: border-box;
   color: #fff;
 }
@@ -114,7 +152,7 @@
   overflow: auto;
   font-size: 0.75rem;
 }
-.log-table * {
+.log-table *:not(i):not(.text-bg-info) {
   background: transparent !important;
 }
 .log-table tr {
@@ -125,6 +163,10 @@
 }
 .log-table td {
   width: calc((100% - 10%) / 2);
+}
+.log-table td>div{
+  display: flex;
+  align-items: center;
 }
 .promotion-menu {
   position: absolute !important;
@@ -146,6 +188,6 @@
   max-width: 100%;
   min-width: 100%;
   overflow: hidden !important;
-  box-shadow: 3px 3px 10px rgba(0, 0, 0, .65);
+  box-shadow: 3px 3px 10px rgba(0, 0, 0, 0.65);
   background: #c0c0c0;
 }

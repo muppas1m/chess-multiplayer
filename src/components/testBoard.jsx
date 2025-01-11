@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import Chess from "./Chess";
-import { pieceIcons } from "./utils";
+import { findBestMove, pieceIcons } from "./utils";
 import "./ChessBoard.css";
 import "@fortawesome/fontawesome-free/css/all.css";
 import StatusModal from "./gameStatusModal";
 import { Dropdown } from "react-bootstrap";
 
 const TempBoard = () => {
-  const [chess] = useState(new Chess());
+  const [chess] = useState(new Chess("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"));
   const [fen, setFen] = useState(chess.fen());
   const [selectedPiece, setSelectedPiece] = useState(null);
   const [validMoves, setValidMoves] = useState([]);
@@ -22,16 +22,18 @@ const TempBoard = () => {
   const [flip, setFlip] = useState(false);
 
   const handleSquareClick = (piece, row, col, options = null) => {
-    if (selectedPiece && chess.isCurrentMoment()) {
-      const isValidMove = validMoves.some((move) => move[0] === row && move[1] === col);
-      if (isValidMove && !promotion && selectedPiece.piece.toLowerCase() === "p" && (!row || row === 7)) {
+    if (selectedPiece) {
+      const validMove = validMoves.find((move) => move.to === getCodeFromAxis(row, col) && move.from === getCodeFromAxis(selectedPiece.row, selectedPiece.col) && (!options || (options && move.promotion && options.promotionPiece===move.promotion)));
+      if (validMove && !promotion && selectedPiece.piece.toLowerCase() === "p" && (!row || row === 7)) {
         setPromotion({ selectedPiece, row, col });
         return;
       } else {
         setPromotion(null);
       }
-      if (isValidMove) {
-        const updatedFen = chess.move({ ...selectedPiece, ...options }, piece, row, col);
+      if (validMove) {
+        // console.log(validMove, piece);
+        chess.move(validMove);
+        const updatedFen = chess.fen();
         setFen(updatedFen);
         setSelectedPiece(null);
         setValidMoves([]);
@@ -44,17 +46,49 @@ const TempBoard = () => {
     }
     if (piece) {
       setSelectedPiece({ piece, row, col });
-      if (chess.isCurrentMoment()) {
+      if (true) {
         const moves = chess.getMoves(piece, row, col);
         if (moves) {
+          console.log(moves)
           setValidMoves(moves);
         }
       }
     }
   };
 
+  // function makeRandomMove () {
+  //   if (chess.gameOver()) return
+  //   // let possibleMoves = chess.getMoves()
+  
+  //   // exit if the chess is over
+    
+  //   let bestMove = findBestMove(chess, 5);
+  //   // let randomIdx = Math.floor(Math.random() * possibleMoves.length)
+  //   chess.move(bestMove)
+  //   const updatedFen = chess.fen()
+  //   setFen(updatedFen);
+  
+  //   window.setTimeout(makeRandomMove, 500)
+  // }
+
+  // useEffect(() => {
+  //   window.setTimeout(makeRandomMove, 500)
+  // }, [])
+
   useEffect(() => {
     const turn = chess.turn();
+    const gameOver = chess.gameOver();
+    if (!gameOver) return;
+    const result = chess.isDraw();
+    if (result.draw) {
+      return setGameOver({
+        status: true,
+        modal: true,
+        message: `Game draw by ${result.type}`,
+        title: "Game Over",
+        closeText: "Close",
+      });
+    }
     if (chess.isCheckMate()) {
       setGameOver({
         status: true,
@@ -63,17 +97,13 @@ const TempBoard = () => {
         title: "Game Over",
         closeText: "Close",
       });
-    } else if (chess.isStaleMate()) {
-      setGameOver({
-        status: true,
-        modal: true,
-        message: `Game Draw by Stalemate`,
-        title: "Game Over",
-        closeText: "Close",
-      });
     }
   }, [fen]);
-
+  const getCodeFromAxis = (row, col) => {
+    const rowCode = 8 - row;
+    const colCode = String.fromCharCode("a".charCodeAt(0) + col);
+    return colCode + rowCode;
+}
   const renderBoard = () => {
     const board = [];
     const chessBoard = chess.board();
@@ -88,11 +118,10 @@ const TempBoard = () => {
         const piece =
           promotionSelect && promotionSelect.row === row && promotionSelect.col === col ? "" : chessBoard[row][col];
         const isWhitePiece = piece === piece.toUpperCase(); // White pieces are uppercase
-
-        const isValidMove = promotionSelect ? false : validMoves.some((move) => move[0] === row && move[1] === col);
+        const isValidMove = promotionSelect ? false : validMoves.some((move) => move.to === getCodeFromAxis(row, col));
         const isCaptureMove = promotionSelect
           ? false
-          : validMoves.some((move) => move[0] === row && move[1] === col && chessBoard[row][col]);
+          : validMoves.some((move) => move.to === getCodeFromAxis(row, col) && chessBoard[row][col]);
         const isSelected =
           (selectedPiece && selectedPiece.row === row && selectedPiece.col === col) ||
           (trace && trace.prev[0] === row && trace.prev[1] === col) ||
@@ -128,10 +157,8 @@ const TempBoard = () => {
             ) : (
               ""
             )}
-            {(flip ? col===7 : !col) && <div className="rowCodes">{8 - row}</div>}
-            {row === (flip ? 0 : 7) && (
-              <div className="colCodes">{String.fromCharCode("a".charCodeAt(0) + (col))}</div>
-            )}
+            {(flip ? col === 7 : !col) && <div className="rowCodes">{8 - row}</div>}
+            {row === (flip ? 0 : 7) && <div className="colCodes">{String.fromCharCode("a".charCodeAt(0) + col)}</div>}
             {promotionMenu && (
               <Dropdown
                 show={true}
@@ -213,21 +240,27 @@ const TempBoard = () => {
 
     return gameLog.map(([whiteMove, blackMove], i) => {
       if (!whiteMove && !blackMove) return;
-      let whiteText = "";
-      let { piece, prev, curr, captured, promoted } = whiteMove;
-      let pieceIcon = <i className={pieceIcons[piece]} style={{ color: "#fff" }}></i>;
+      let whiteText = "",
+        pieceIcon;
+      if (whiteMove) {
+        let { piece, prev, curr, captured, promoted } = whiteMove;
+        pieceIcon = <i className={pieceIcons[piece]} style={{ color: "#fff" }}></i>;
 
-      whiteText = (
-        <td
-          className={`py-0 text-white rounded text-start ${row === i && col === 0 ? "text-bg-info" : ""}`}
-          onClick={() => goToMove(i, 0)}
-        >
-          {pieceIcon} {prev}
-          {captured ? <i className="fa-solid fa-xmark mx-1"></i> : <i className="fa-solid fa-arrow-right mx-1"></i>}
-          {captured ? <i className={pieceIcons[captured]} style={{ color: "#454545" }}></i> : ""} {curr}{" "}
-          {promoted && <i className="fa-solid fa-equals"></i>} {promoted && <i className={pieceIcons[promoted]}></i>}
-        </td>
-      );
+        whiteText = (
+          <td
+            className={`py-0 text-white rounded text-start ${row === i && col === 0 ? "text-bg-info" : ""}`}
+            onClick={() => goToMove(i, 0)}
+          >
+            <div>
+              {pieceIcon} {prev}
+              {captured ? <i className="fa-solid fa-xmark mx-1"></i> : <i className="fa-solid fa-arrow-right mx-1"></i>}
+              {captured ? <i className={pieceIcons[captured]} style={{ color: "#454545" }}></i> : ""} {curr}{" "}
+              {promoted && <i className="fa-solid fa-equals"></i>}
+              {promoted && <i className={pieceIcons[promoted]}></i>}
+            </div>
+          </td>
+        );
+      }
 
       let blackText = null;
       if (blackMove) {
@@ -238,11 +271,13 @@ const TempBoard = () => {
             className={`py-0 text-white rounded text-start ${row === i && col === 1 ? "text-bg-info" : ""}`}
             onClick={() => goToMove(i, 1)}
           >
-            {pieceIcon} {prev}
-            {captured ? <i className="fa-solid fa-xmark mx-1"></i> : <i className="fa-solid fa-arrow-right mx-1"></i>}
-            {captured ? <i className={pieceIcons[captured]} style={{ color: "#fff" }}></i> : ""} {curr}{" "}
-            {promoted && <i className="fa-solid fa-equals"></i>}{" "}
-            {promoted && <i className={pieceIcons[promoted]} style={{ color: "#454545" }}></i>}
+            <div>
+              {pieceIcon} {prev}
+              {captured ? <i className="fa-solid fa-xmark mx-1"></i> : <i className="fa-solid fa-arrow-right mx-1"></i>}
+              {captured ? <i className={pieceIcons[captured]} style={{ color: "#fff" }}></i> : ""} {curr}{" "}
+              {promoted && <i className="fa-solid fa-equals"></i>}{" "}
+              {promoted && <i className={pieceIcons[promoted]} style={{ color: "#454545" }}></i>}
+            </div>
           </td>
         );
       }
@@ -252,7 +287,7 @@ const TempBoard = () => {
             {i + 1}
             {"."}
           </th>
-          {whiteText}
+          {whiteText || <td></td>}
           {blackText || <td></td>}
         </tr>
       );
@@ -279,6 +314,10 @@ const TempBoard = () => {
           <button className="btn btn-sm btn-secondary border" onClick={() => nextMove()}>
             <i className="fa-solid fa-chevron-right"></i>
           </button>
+        </div>
+        <div className="my-2 text-start">
+          <div>Fen:</div>
+          <p style={{ fontSize: "0.8rem", wordBreak: "break-all" }}>{fen}</p>
         </div>
       </div>
       {gameOver.modal && (

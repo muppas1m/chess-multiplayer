@@ -2,24 +2,123 @@ import { initialBoard } from "./utils";
 
 class Chess {
     #board;
-    #turn = 0;
+    #turn = true;
     #halfmoveClock = 0; // reset it when a pawn moves or a capture occurs, else increment
     #fullmoveNumber = 0; // increment it for every full move
     #whiteCastle = 'KQ' // K - Kingside castle available, Q - Queenside castle available
     #blackCastle = 'kq'
     #enPassant = '';
+    #threefold_repetition = false;
     #gameLog = [];
     #moment = [];
     #trace = null;
-    constructor(initialValue = null, options = null) {
-        if (!initialValue) {
+    #fen = null;
+    constructor(fen) {
+        if (!fen) {
             this.#board = initialBoard.map((row) => [...row]);
             this.#toggleTurn();
-            return;
+        } else {
+            const validation = this.validateFEN(fen);
+            if (validation !== true) {
+                throw new Error(`Invalid FEN: ${validation}`);
+            }
+            this.#loadFen(fen)
         }
     }
+    #loadFen(fen) {
+        this.#fen = fen;
+        this.#turn = fen.split(" ")[1] === 'w' ? true : false;
+        this.#board = this.#createBoardFromFEN(fen);
+        this.#halfmoveClock = Number(fen.split(" ")[4])
+        this.#fullmoveNumber = Number(fen.split(" ")[5])
+        const castlingRights = fen.split(" ")[2];
+        this.#whiteCastle = castlingRights.includes("K") || castlingRights.includes("Q")
+            ? castlingRights.replace(/[^KQ]/g, "")
+            : "";
+        this.#blackCastle = castlingRights.includes("k") || castlingRights.includes("q")
+            ? castlingRights.replace(/[^kq]/g, "")
+            : "";
+        // Additional fields can be parsed and stored as needed
+    }
+    validateFEN(fen) {
+        const parts = fen.split(" ");
+
+        // Check 6 parts of the FEN
+        if (parts.length !== 6) {
+            return "FEN must have exactly 6 fields.";
+        }
+
+        const [board, activePlayer, castlingRights, enPassant, halfmoveClock, fullmoveNumber] = parts;
+
+        // 1. Validate Board Layout
+        const ranks = board.split("/");
+        if (ranks.length !== 8) {
+            return "Board must have 8 ranks.";
+        }
+
+        const rankRegex = /^[rnbqkpRNBQKP1-8]+$/;
+        for (const rank of ranks) {
+            if (!rankRegex.test(rank)) {
+                return `Invalid characters in rank: "${rank}".`;
+            }
+            // Ensure rank length adds up to 8 squares
+            const squareCount = rank.split("").reduce((sum, char) =>
+                sum + (isNaN(char) ? 1 : parseInt(char)), 0);
+            if (squareCount !== 8) {
+                return `Each rank must have exactly 8 squares. Problematic rank: "${rank}".`;
+            }
+        }
+
+        // 2. Validate Active Player
+        if (!/^[wb]$/.test(activePlayer)) {
+            return "Active player must be 'w' or 'b'.";
+        }
+
+        // 3. Validate Castling Rights
+        if (!/^(K?Q?k?q?|-)$/i.test(castlingRights)) {
+            return "Invalid castling rights.";
+        }
+
+        // 4. Validate En Passant Target Square
+        if (!/^(-|[a-h][36])$/.test(enPassant)) {
+            return "Invalid en passant target square.";
+        }
+
+        // 5. Validate Halfmove Clock
+        if (!/^\d+$/.test(halfmoveClock) || parseInt(halfmoveClock) < 0) {
+            return "Halfmove clock must be a non-negative integer.";
+        }
+
+        // 6. Validate Fullmove Number
+        if (!/^\d+$/.test(fullmoveNumber) || parseInt(fullmoveNumber) < 1) {
+            return "Fullmove number must be a positive integer.";
+        }
+
+        // If all checks pass
+        return true;
+    }
+    #createBoardFromFEN(fen) {
+        const board = [];
+        const ranks = fen.split(" ")[0].split("/");
+        for (const rank of ranks) {
+            const row = [];
+            for (const char of rank) {
+                if (!isNaN(char)) {
+                    row.push(...Array(parseInt(char)).fill("")); // Empty squares
+                } else {
+                    row.push(char); // Pieces
+                }
+            }
+            board.push(row);
+        }
+        return board;
+    }
     #resetDefault() {
-        this.#turn = 0;
+        if (this.#fen) {
+            this.#loadFen(this.#fen);
+            return
+        }
+        this.#turn = false;
         this.#halfmoveClock = 0;
         this.#fullmoveNumber = 0;
         this.#whiteCastle = 'KQ'
@@ -32,9 +131,10 @@ class Chess {
         this.#moment = [];
         return this.#updateBoard();
     }
-    move(selectedPiece, piece, row, col) {
-        this.#editGameLog(selectedPiece, piece, row, col);
-        return this.#updateBoard();
+    move(validMove) {
+        const moveId = this.#editGameLog(validMove);
+        this.#updateBoard();
+        return moveId;
     }
     goToHistory(value) {
         this.#moment = value;
@@ -63,13 +163,15 @@ class Chess {
         let inCheck = false;
         const turn = this.#turn, board = this.#board;
         const kingCoords = turn ? this.get("K") : this.get("k");
-        const currState = {
-            piece: turn ? "K" : "k",
-            row: kingCoords[0],
-            col: kingCoords[1],
-        };
-        if (this.#checkIfDangerousMove(currState, kingCoords[0], kingCoords[1])) {
-            inCheck = true;
+        if (kingCoords) {
+            const currState = {
+                piece: turn ? "K" : "k",
+                row: kingCoords[0],
+                col: kingCoords[1],
+            };
+            if (this.#checkIfDangerousMove(currState, kingCoords[0], kingCoords[1])) {
+                inCheck = true;
+            }
         }
         return inCheck;
     }
@@ -101,19 +203,7 @@ class Chess {
         const [row, col] = [length >= 0 ? length : 0, b ? 1 : 0];
         return row === moment[0] && col === moment[1];
     }
-    #updateCastle(piece, prevAxis) {
-        // a) King and Rook Must Not Have Moved
-        // The king and the rook involved in the castling must not have moved at any point during the game.
-        // b) No Pieces Between King and Rook
-        // All squares between the king and the rook must be unoccupied.
-        // c) King Must Not Be in Check
-        // The king cannot be in check when castling.
-        // d) King Cannot Move Through or Into Check
-        // The king cannot move through a square that is attacked by an opponent's piece.
-        // The king cannot end up in check after castling.
-        // e) Correct Side
-        // Castling can only occur with the king and one of its original rooks (kingside or queenside).
-
+    #updateCastle(piece, prevAxis, currAxis, capturedPiece) {
         if (piece === "K") this.#whiteCastle = "";
         if (piece === "k") this.#blackCastle = "";
 
@@ -125,9 +215,19 @@ class Chess {
             if (prevAxis[0] === 0 && prevAxis[1] === 0) this.#blackCastle = this.#blackCastle.replace("q", "");
             if (prevAxis[0] === 0 && prevAxis[1] === 7) this.#blackCastle = this.#blackCastle.replace("k", "");
         }
+
+        // Remove castling rights if a rook is captured
+        if (capturedPiece === "R" && currAxis[0] === 7) {
+            if (currAxis[1] === 0) this.#whiteCastle = this.#whiteCastle.replace("Q", ""); // Queenside
+            if (currAxis[1] === 7) this.#whiteCastle = this.#whiteCastle.replace("K", ""); // Kingside
+        }
+        if (capturedPiece === "r" && currAxis[0] === 0) {
+            if (currAxis[1] === 0) this.#blackCastle = this.#blackCastle.replace("q", ""); // Queenside
+            if (currAxis[1] === 7) this.#blackCastle = this.#blackCastle.replace("k", ""); // Kingside
+        }
     }
     #updateBoard() {
-        const board = initialBoard.map((row) => [...row]);
+        const board = this.#fen ? this.#createBoardFromFEN(this.#fen) : initialBoard.map((row) => [...row]);
         this.#resetDefault();
         const gameLog = this.#gameLog;
         const moment = this.#moment;
@@ -135,27 +235,44 @@ class Chess {
         for (let i = 0; i < gameLog.length; i++) {
             if (moment) {
                 const [wMove, bMove] = gameLog[i];
-                let { turn, piece, prev, curr, captured, promoted } = wMove;
-                let prevAxis = this.#getAxisFromBoardCode(prev);
-                let currAxis = this.#getAxisFromBoardCode(curr);
-                board[prevAxis[0]][prevAxis[1]] = "";
-                board[currAxis[0]][currAxis[1]] = promoted || piece;
-                prevTrace = [prevAxis[0], prevAxis[1]];
-                currTrace = [currAxis[0], currAxis[1]];
-                this.#halfmoveClock += (captured || piece.toLowerCase() === 'p') ? (-this.#halfmoveClock) : 1;
-                this.#updateCastle(piece, prevAxis)
-                this.#toggleTurn();
-
-                if (bMove && !(i === moment[0] && !moment[1])) {
-                    let { turn, piece, prev, curr, captured, promoted } = bMove;
+                let turn, piece, prev, curr, captured, promoted, castling, prevAxis, currAxis;
+                if (wMove) {
+                    // Process White's move
+                    ({ turn, piece, prev, curr, captured, promoted, castling } = wMove);
                     prevAxis = this.#getAxisFromBoardCode(prev);
                     currAxis = this.#getAxisFromBoardCode(curr);
-                    board[prevAxis[0]][prevAxis[1]] = "";
-                    board[currAxis[0]][currAxis[1]] = promoted || piece;
+
+                    if (castling) {
+                        this.#handleCastling(board, castling, true); // True for White
+                    } else {
+                        board[prevAxis[0]][prevAxis[1]] = "";
+                        board[currAxis[0]][currAxis[1]] = promoted || piece;
+                    }
+
                     prevTrace = [prevAxis[0], prevAxis[1]];
                     currTrace = [currAxis[0], currAxis[1]];
-                    this.#halfmoveClock += (captured || piece.toLowerCase() === 'p') ? (-this.#halfmoveClock) : 1;
-                    this.#updateCastle(piece, prevAxis)
+                    this.#halfmoveClock += (captured || piece.toLowerCase() === "p") ? -this.#halfmoveClock : 1;
+                    this.#updateCastle(piece, prevAxis, currAxis, captured);
+                    this.#toggleTurn();
+                }
+
+                // Process Black's move
+                if (bMove && !(i === moment[0] && !moment[1])) {
+                    ({ turn, piece, prev, curr, captured, promoted, castling } = bMove);
+                    prevAxis = this.#getAxisFromBoardCode(prev);
+                    currAxis = this.#getAxisFromBoardCode(curr);
+
+                    if (castling) {
+                        this.#handleCastling(board, castling, false); // False for Black
+                    } else {
+                        board[prevAxis[0]][prevAxis[1]] = "";
+                        board[currAxis[0]][currAxis[1]] = promoted || piece;
+                    }
+
+                    prevTrace = [prevAxis[0], prevAxis[1]];
+                    currTrace = [currAxis[0], currAxis[1]];
+                    this.#halfmoveClock += (captured || piece.toLowerCase() === "p") ? -this.#halfmoveClock : 1;
+                    this.#updateCastle(piece, prevAxis, currAxis, captured);
                     this.#toggleTurn();
                 }
             }
@@ -164,43 +281,108 @@ class Chess {
                 break;
             }
         }
-        this.#trace = (prevTrace && currTrace ? { prev: prevTrace, curr: currTrace } : null)
+
+        this.#trace = prevTrace && currTrace ? { prev: prevTrace, curr: currTrace } : null;
         this.#board = board;
         return this.fen();
+    }
+    #handleCastling(board, castling, isWhite) {
+        const kingRow = isWhite ? 7 : 0;
+        const rookColKingside = 7; // Kingside rook starts at column 7
+        const rookColQueenside = 0; // Queenside rook starts at column 0
+
+        if (castling === "kingside") {
+            // Move the king to g1/g8 and the rook to f1/f8
+            board[kingRow][4] = ""; // Clear king's starting position
+            board[kingRow][6] = isWhite ? "K" : "k"; // Place the king on g1/g8
+            board[kingRow][rookColKingside] = ""; // Clear rook's starting position
+            board[kingRow][5] = isWhite ? "R" : "r"; // Place the rook on f1/f8
+        } else if (castling === "queenside") {
+            // Move the king to c1/c8 and the rook to d1/d8
+            board[kingRow][4] = ""; // Clear king's starting position
+            board[kingRow][2] = isWhite ? "K" : "k"; // Place the king on c1/c8
+            board[kingRow][rookColQueenside] = ""; // Clear rook's starting position
+            board[kingRow][3] = isWhite ? "R" : "r"; // Place the rook on d1/d8
+        }
     }
     #getAxisFromBoardCode(code) {
         if (!code) return null;
         const axis = [8 - code[1], code[0].charCodeAt(0) - "a".charCodeAt(0)];
         return axis;
     }
-    #editGameLog(selectedPiece, piece, row, col) {
-        const turn = this.#turn;
-        if (turn) {
-            const move = [
-                {
-                    turn,
-                    piece: selectedPiece.piece,
-                    prev: this.#getBoardCodeFromAxis(selectedPiece.row, selectedPiece.col),
-                    curr: this.#getBoardCodeFromAxis(row, col),
-                    captured: piece || null,
-                    promoted: selectedPiece?.promotion && selectedPiece.promotionPiece || null
-                },
-                null,
-            ];
-            this.#gameLog = [...this.#gameLog, move];
-        } else {
-            const tempLog = [...this.#gameLog];
-            tempLog[tempLog.length - 1][1] = {
-                turn,
-                piece: selectedPiece.piece,
-                prev: this.#getBoardCodeFromAxis(selectedPiece.row, selectedPiece.col),
-                curr: this.#getBoardCodeFromAxis(row, col),
-                captured: piece || null,
-                promoted: selectedPiece?.promotion && selectedPiece.promotionPiece || null
-            };
-            this.#gameLog = [...tempLog];
+    undoMove(move) {
+        // [1,1]
+        let lastMoveIndex, turn = undefined;
+        if (this.#gameLog.length === 0) return this.fen(); // No moves to undo
+        if(!move){
+            lastMoveIndex = (this.#gameLog.length - 1)
+            turn = this.#gameLog[lastMoveIndex][1] ? 0 : 1
+        } else{
+            lastMoveIndex = move[0]; // 1
+            turn = move[1]; // 1
+        }
+
+        this.#gameLog.splice(lastMoveIndex + 1)
+        if(!turn){
+            this.#gameLog[lastMoveIndex][1] = null;
+        } else{
+            this.#gameLog.splice(lastMoveIndex)
         }
         this.#updateMoment();
+        this.#updateBoard();
+        return this.fen();
+    }
+    #editGameLog(validMove) {
+        const isCurrentMoment = this.isCurrentMoment();
+
+        // clear log from the past moment, if user edits the move
+        if (!isCurrentMoment) {
+            const [validMove, turn] = this.#moment;
+            this.#gameLog.splice(validMove + 1)
+            if (!turn) {
+                this.#gameLog[validMove][1] = null;
+            }
+        }
+
+        const [fRow, fCol] = this.#getAxisFromBoardCode(validMove.from);
+        const piece = this.#board[fRow][fCol];
+        const turn = this.#turn;
+        const prev = validMove.from;
+        const curr = validMove.to;
+        const [, col] = this.#getAxisFromBoardCode(validMove.to);
+        // Detect castling
+        let castlingType = null;
+        if (piece.toLowerCase() === "k") {
+            const isWhite = piece === "K";
+            const kingRow = isWhite ? 7 : 0;
+
+            if (validMove.from === this.#getBoardCodeFromAxis(kingRow, 4)) { // King starts at column 4
+                if (col === 6) castlingType = "kingside"; // Kingside castling
+                if (col === 2) castlingType = "queenside"; // Queenside castling
+            }
+        }
+
+        // Add move to the log
+        const move = {
+            turn,
+            piece,
+            prev,
+            curr,
+            captured: validMove?.captured || null,
+            castling: castlingType, // Add castling info if applicable
+            promoted: validMove?.promotion || null
+        };
+
+        if (turn) {
+            this.#gameLog.push([move, null]);
+        } else {
+            if (!this.#gameLog.length) {
+                this.#gameLog[0] = [null, null]
+            }
+            this.#gameLog[this.#gameLog.length - 1][1] = move;
+        }
+        this.#updateMoment();
+        return [this.#gameLog.length - 1, turn ? 1 : 0]
     }
     #updateMoment() {
         const gameLog = this.#gameLog;
@@ -217,105 +399,143 @@ class Chess {
     board() {
         return this.#board
     }
+    clear() {
+        this.#fen = '8/8/8/8/8/8/8/8 w - - 0 1' // <- empty board
+        this.reset();
+        return this.#fen
+    }
     getMoves(piece, row, col) {
         const board = this.#board, turn = this.#turn;
-        const isWhitePiece = piece === piece.toUpperCase();
-        let moves = [];
-        if (turn === isWhitePiece) {
-            const filterOnlyValidMoves = ([tRow, tCol, tPiece]) => {
-                if (piece.toLowerCase() === "p") {
-                    if (tPiece && (isWhitePiece ? tPiece.toLowerCase() === tPiece : tPiece.toUpperCase() === tPiece)) {
-                        return true;
-                    } else {
-                        // prevent diagonal free moves
-                        const direction = piece === "P" ? -1 : 1; // White moves up, black moves down
-                        const captureDirections = [
-                            { row: row + direction, col: col - 1 }, // capture left
-                            { row: row + direction, col: col + 1 }, // capture right
-                        ];
-                        const diagonalFreeMoves = captureDirections.some(({ row: captureRow, col: captureCol }) => {
-                            if (captureRow >= 0 && captureRow < 8 && captureCol >= 0 && captureCol < 8) {
-                                if (captureRow === tRow && captureCol === tCol) return true;
-                            }
-                        });
-                        if (diagonalFreeMoves) {
-                            return false;
-                        }
-                        return true;
-                    }
-                } else {
-                    if (tPiece === "" || (tPiece && isWhitePiece ? tPiece.toLowerCase() === tPiece : tPiece.toUpperCase() === tPiece)) {
-                        if (piece.toLowerCase() === "k" && (tPiece === "" || (isWhitePiece && tPiece.toLowerCase() === tPiece) || (!isWhitePiece && tPiece.toUpperCase() === tPiece))) {
-                            // For King, extra validations
-                            const currState = {
-                                piece,
-                                row,
-                                col,
-                            };
-                            if (this.#checkIfDangerousMove(currState, tRow, tCol)) {
-                                return false;
-                            } else {
-                                return true;
-                            }
-                        }
-                        return true;
+
+        const whitePiece = (p) => p && p === p.toUpperCase();
+        const blackPiece = (p) => p && p === p.toLowerCase();
+
+        // If no arguments are passed, find all pieces of the current turn's side and return their moves
+        if (piece === undefined && row === undefined && col === undefined) {
+            let allMoves = [];
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const currentPiece = board[r][c];
+                    if (
+                        (turn && whitePiece(currentPiece)) ||
+                        (!turn && blackPiece(currentPiece))
+                    ) {
+                        // Get moves for the current piece
+                        allMoves = allMoves.concat(this.getMoves(currentPiece, r, c));
                     }
                 }
-                return false;
-            };
-            const simulateMoves = (context) => {
-                const { board, piece, tRow, tCol, row, col } = context;
-                board[row][col] = "";
-                board[tRow][tCol] = piece;
-                return board;
-            };
-            const filterMovesWhenInCheck = ([tRow, tCol, tPiece]) => {
-                const context = {
-                    board,
-                    piece,
-                    tRow,
-                    tCol,
-                    row,
-                    col,
-                };
-                let simulatedBoard = simulateMoves(context);
-                let filterMove = true;
-                if (this.inCheck()) {
-                    filterMove = false;
-                }
-                simulatedBoard[row][col] = piece;
-                simulatedBoard[tRow][tCol] = tPiece;
-                return filterMove;
-            };
-            moves = this.#getAllPossibleMoves(piece, row, col)
-                .filter(filterOnlyValidMoves)
-                .filter(filterMovesWhenInCheck)
-                .map(([tRow, tCol, tPiece]) => [tRow, tCol]);
+            }
+            return allMoves;
         }
+
+        let moves = [];
+        const isWhitePiece = piece === piece.toUpperCase();
+        // Check if the turn matches the piece color
+        if (turn !== isWhitePiece) return moves;
+
+        const isValidPawnMove = (tRow, tCol, tPiece) => {
+            const direction = piece === "P" ? -1 : 1; // White moves up, Black moves down
+            const captureDirections = [
+                { row: row + direction, col: col - 1 }, // Capture left
+                { row: row + direction, col: col + 1 }, // Capture right
+            ];
+
+            // If there's a piece, ensure it's an opponent's
+            if (tPiece) return this.#getPieceColor(tPiece) !== isWhitePiece;
+
+            // Prevent diagonal free moves
+            return !captureDirections.some(({ row: cr, col: cc }) => cr === tRow && cc === tCol);
+        };
+
+        const isValidKingMove = (tRow, tCol, tPiece) => {
+            // Ensure the move is valid and the king does not move into danger
+            if (tPiece && this.#getPieceColor(tPiece) !== isWhitePiece) return true;
+            const currState = { piece, row, col };
+            return !this.#checkIfDangerousMove(currState, tRow, tCol);
+        };
+
+        const filterOnlyValidMoves = ([tRow, tCol, tPiece]) => {
+            if (piece.toLowerCase() === "p") return isValidPawnMove(tRow, tCol, tPiece);
+            if (!tPiece || this.#getPieceColor(tPiece) !== isWhitePiece) {
+                if (piece.toLowerCase() === "k") return isValidKingMove(tRow, tCol, tPiece);
+                return true; // Other pieces: move to empty or opponent-occupied squares
+            }
+            return false;
+        };
+
+        const filterMovesLeadingCheck = ([tRow, tCol, tPiece]) => {
+            // Simulate the move
+            const tempPiece = board[row][col];
+            const tempTarget = board[tRow][tCol];
+            board[row][col] = "";
+            board[tRow][tCol] = piece;
+
+            const isSafe = !this.inCheck();
+
+            // Revert the board
+            board[row][col] = tempPiece;
+            board[tRow][tCol] = tempTarget;
+
+            return isSafe;
+        };
+
+        moves = this.#getAllPossibleMoves(piece, row, col).filter(filterOnlyValidMoves).filter(filterMovesLeadingCheck).flatMap(([tRow, tCol, captured]) => {
+            const from = this.#getBoardCodeFromAxis(row, col);
+            const to = this.#getBoardCodeFromAxis(tRow, tCol);
+            const moveObject = {
+                from, to, captured: captured || null
+            }
+            if (!moveObject.captured) delete moveObject.captured;
+
+            if (piece.toLowerCase() === 'p' && (!tRow || tRow === 7)) {
+                const promotions = ['q', 'r', 'b', 'n'];
+                return promotions.map(promotionPiece => ({
+                    ...moveObject,
+                    promotion: isWhitePiece ? promotionPiece.toUpperCase() : promotionPiece,
+                }))
+            }
+            return { ...moveObject }
+        })
         return moves;
     }
 
     #checkIfDangerousMove(currState, targetRow, targetCol) {
-        // This helper function prevents king piece from being moved to a danger square
         const { piece, row: dRow, col: dCol } = currState;
         const board = this.#board;
         let isDangerous = false;
         const isWhitePiece = piece === piece.toUpperCase();
-        let pieces = isWhitePiece ? this.#getAllBlackPieces() : this.#getAllWhitePieces();
-        const kingCoords = isWhitePiece ? this.get("K") : this.get("k");
+        const enemyPieces = isWhitePiece ? this.#getAllBlackPieces() : this.#getAllWhitePieces();
+        const pawnAttackDirection = isWhitePiece ? 1 : -1;
         let tempPiece;
+        // Temporarily remove the king from the board to avoid infinite loops
+        const kingCoords = isWhitePiece ? this.get("K") : this.get("k");
         if (kingCoords) {
             tempPiece = board[kingCoords[0]][kingCoords[1]];
             board[kingCoords[0]][kingCoords[1]] = "";
         }
-        isDangerous = pieces.some(({ piece, row, col }) => {
-            let moves = this.#getAllPossibleMoves(piece, row, col);
-            return moves.some((move) => move[0] === targetRow && move[1] === targetCol);
+        // Check if any enemy piece can attack the target square
+        isDangerous = enemyPieces.some(({ piece, row, col }) => {
+            let moves;
+            if (piece.toLowerCase() === "p") {
+                // Handling pawn threats separately
+                moves = [
+                    [row + pawnAttackDirection, col - 1], // Attack left
+                    [row + pawnAttackDirection, col + 1], // Attack right
+                ];
+                return moves.some(([r, c]) => r === targetRow && c === targetCol);
+            } else {
+                moves = this.#getAllPossibleMoves(piece, row, col);
+                return moves.some(([r, c]) => r === targetRow && c === targetCol);
+            }
         });
+        // Restoring the king's originial position
         if (tempPiece) {
             board[kingCoords[0]][kingCoords[1]] = tempPiece;
         }
         return isDangerous;
+    }
+    getPieces(){
+        return this.#turn ? this.#getAllBlackPieces() : this.#getAllWhitePieces()
     }
     #getAllBlackPieces() {
         let pieces = [], board = this.#board;
@@ -351,9 +571,9 @@ class Chess {
     }
     #getPieceColor(piece) {
         if (piece === piece.toLowerCase() && piece !== piece.toUpperCase()) {
-            return 0;
+            return false;
         }
-        return 1;
+        return true;
     }
     #getAllPossibleMoves(piece, row, col) {
         let moves = [];
@@ -537,8 +757,46 @@ class Chess {
         }
         return moves;
     }
+    #getCastleMoves(piece, row, col) {
+        const moves = [], board = this.#board;
+        if (this.inCheck()) return moves;
+        const isWhite = piece === piece.toUpperCase();
+        const castleFlags = isWhite ? this.#whiteCastle : this.#blackCastle;
+        const kingRow = isWhite ? 7 : 0; // White's king is on row 7, Black's on row 0
+        const kingCol = 4; // King starts at column 4
+
+        const dangerousSquares = (squares) =>
+            squares.some(([r, c]) =>
+                this.#checkIfDangerousMove({ piece, row, col }, r, c)
+            );
+
+        // Add castling moves (no safety checks here, handled in `filterMovesLeadingCheck`)
+        if (castleFlags.includes(isWhite ? "K" : "k")) {
+            // Kingside castling
+            if (!board[kingRow][5] && !board[kingRow][6] && !dangerousSquares([
+                [kingRow, 5], // f1 or f8
+                [kingRow, 6], // g1 or g8
+            ])) { // Squares f1, g1 (or f8, g8)
+                moves.push([kingRow, 6, ""]); // Move to g1 (White) or g8 (Black)
+            }
+        }
+
+        if (castleFlags.includes(isWhite ? "Q" : "q")) {
+            // Queenside castling
+            if (!board[kingRow][3] && !board[kingRow][2] && !board[kingRow][1] &&
+                !dangerousSquares([
+                    [kingRow, 3], // d1 or d8
+                    [kingRow, 2], // c1 or c8
+                ])) { // Squares d1, c1, b1 (or d8, c8, b8)
+                moves.push([kingRow, 2, ""]); // Move to c1 (White) or c8 (Black)
+            }
+        }
+        return moves;
+    }
     #validKingMoves(piece, row, col) {
         const moves = [], board = this.#board;
+        const isWhite = piece === piece.toUpperCase();
+
         if (piece.toLowerCase() === "k") {
             const kingMoves = [
                 { row: -1, col: 0 }, // Up
@@ -554,12 +812,15 @@ class Chess {
             kingMoves.forEach(({ row: dRow, col: dCol }) => {
                 const targetRow = row + dRow;
                 const targetCol = col + dCol;
-                // Check if the target position is within the bounds of the board
-                if (targetRow >= 0 && targetRow < 8 && targetCol >= 0 && targetCol < 8) {
+                // Check if the target position is within the bounds of the board && not an ally
+                if (targetRow >= 0 && targetRow < 8 && targetCol >= 0 && targetCol < 8 && (!board[targetRow][targetCol] || this.#getPieceColor(board[targetRow][targetCol]) !== isWhite)) {
                     const targetPiece = board[targetRow][targetCol];
                     moves.push([targetRow, targetCol, targetPiece]);
                 }
             });
+
+            const castleMoves = this.#getCastleMoves(piece, row, col);
+            moves.push(...castleMoves);
         }
         return moves;
     }
@@ -583,8 +844,24 @@ class Chess {
         }
         return false;
     }
+    isDraw() {
+        if (!this.gameOver()) return { draw: false };
+        if (this.#halfmoveClock >= 50) {
+            return {
+                draw: true,
+                type: '50-move rule'
+            }
+        }
+        if (this.isStaleMate()) {
+            return {
+                draw: true,
+                type: 'stalemate'
+            }
+        }
+        return { draw: false }
+    }
     gameOver() {
-        if (this.isCheckMate() || this.isStaleMate()) return true;
+        if (this.#halfmoveClock >= 50 || this.isCheckMate() || this.isStaleMate()) return true;
         return false;
     }
 }
