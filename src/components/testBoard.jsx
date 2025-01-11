@@ -55,7 +55,7 @@ const TempBoard = () => {
       }
     }
   };
-
+// 123
   // function makeRandomMove () {
   //   if (chess.gameOver()) return
   //   // let possibleMoves = chess.getMoves()
