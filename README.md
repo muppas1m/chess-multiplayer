@@ -2,6 +2,8 @@
 
 Two-player chess in the browser, built with React. Both players share one board and take turns.
 
+**Live demo:** https://chess-multiplayer-mahesh-muppasanis-projects.vercel.app
+
 The rules are my own code, with no chess library behind them. Every piece gets its legal moves, a move that would leave your king in check is filtered out, and castling, en passant, promotion, checkmate and stalemate are all handled. Positions are tracked in FEN.
 
 ## Built with
