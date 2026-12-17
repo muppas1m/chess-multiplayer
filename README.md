@@ -16,3 +16,7 @@ npm start
 ```
 
 Then open http://localhost:3000.
+
+## Credits
+
+The piece images are the [standard set by Cburnett](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces/Standard_transparent) from Wikimedia Commons, used under the BSD licence.
