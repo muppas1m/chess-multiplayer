@@ -161,7 +161,7 @@ class Chess {
     }
     inCheck() {
         let inCheck = false;
-        const turn = this.#turn, board = this.#board;
+        const turn = this.#turn;
         const kingCoords = turn ? this.get("K") : this.get("k");
         if (kingCoords) {
             const currState = {
@@ -199,7 +199,7 @@ class Chess {
         if (!gameLog.length) return true;
         if (!moment) return false;
         const length = gameLog.length - 1;
-        const [w, b] = gameLog[length];
+        const [, b] = gameLog[length];
         const [row, col] = [length >= 0 ? length : 0, b ? 1 : 0];
         return row === moment[0] && col === moment[1];
     }
@@ -235,10 +235,10 @@ class Chess {
         for (let i = 0; i < gameLog.length; i++) {
             if (moment) {
                 const [wMove, bMove] = gameLog[i];
-                let turn, piece, prev, curr, captured, promoted, castling, prevAxis, currAxis;
+                let piece, prev, curr, captured, promoted, castling, prevAxis, currAxis;
                 if (wMove) {
                     // Process White's move
-                    ({ turn, piece, prev, curr, captured, promoted, castling } = wMove);
+                    ({ piece, prev, curr, captured, promoted, castling } = wMove);
                     prevAxis = this.#getAxisFromBoardCode(prev);
                     currAxis = this.#getAxisFromBoardCode(curr);
 
@@ -258,7 +258,7 @@ class Chess {
 
                 // Process Black's move
                 if (bMove && !(i === moment[0] && !moment[1])) {
-                    ({ turn, piece, prev, curr, captured, promoted, castling } = bMove);
+                    ({ piece, prev, curr, captured, promoted, castling } = bMove);
                     prevAxis = this.#getAxisFromBoardCode(prev);
                     currAxis = this.#getAxisFromBoardCode(curr);
 
@@ -388,7 +388,7 @@ class Chess {
         const gameLog = this.#gameLog;
         if (!gameLog.length) return;
         const length = gameLog.length - 1;
-        const [w, b] = gameLog[length];
+        const [, b] = gameLog[length];
         this.#moment = [length >= 0 ? length : 0, b ? 1 : 0]
     }
     #getBoardCodeFromAxis(row, col) {
@@ -500,7 +500,7 @@ class Chess {
     }
 
     #checkIfDangerousMove(currState, targetRow, targetCol) {
-        const { piece, row: dRow, col: dCol } = currState;
+        const { piece } = currState;
         const board = this.#board;
         let isDangerous = false;
         const isWhitePiece = piece === piece.toUpperCase();
@@ -763,7 +763,6 @@ class Chess {
         const isWhite = piece === piece.toUpperCase();
         const castleFlags = isWhite ? this.#whiteCastle : this.#blackCastle;
         const kingRow = isWhite ? 7 : 0; // White's king is on row 7, Black's on row 0
-        const kingCol = 4; // King starts at column 4
 
         const dangerousSquares = (squares) =>
             squares.some(([r, c]) =>

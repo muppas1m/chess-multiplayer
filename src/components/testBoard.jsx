@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import Chess from "./Chess";
-import { findBestMove, pieceIcons } from "./utils";
+import { pieceIcons } from "./utils";
 import "./ChessBoard.css";
 import "@fortawesome/fontawesome-free/css/all.css";
 import StatusModal from "./gameStatusModal";
@@ -98,6 +98,7 @@ const TempBoard = () => {
         closeText: "Close",
       });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fen]);
   const getCodeFromAxis = (row, col) => {
     const rowCode = 8 - row;
@@ -239,7 +240,7 @@ const TempBoard = () => {
     const [row = null, col = null] = moment || [];
 
     return gameLog.map(([whiteMove, blackMove], i) => {
-      if (!whiteMove && !blackMove) return;
+      if (!whiteMove && !blackMove) return null;
       let whiteText = "",
         pieceIcon;
       if (whiteMove) {
